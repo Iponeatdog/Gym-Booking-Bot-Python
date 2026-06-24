@@ -33,6 +33,12 @@ def login():
 
     wait.until(ec.presence_of_element_located((By.ID, "schedule-page")))
 
+def book_class(booking_button, expected_text):
+    booking_button.click()
+
+    # Wait until the button text changes to the expected state
+    wait.until(lambda d: booking_button.text == expected_text)
+
 # Add your credentials at the top of your script
 ACCOUNT_EMAIL = "yogurtprovider67@gmail.com"  # The email you registered with
 ACCOUNT_PASSWORD = "yogurt"      # The password you used during registration
@@ -50,7 +56,7 @@ driver.get(GYM_URL)
 
 wait = WebDriverWait(driver, 2)
 
-login()
+retry(login, description="login")
 
 class_cards = driver.find_elements(By.CSS_SELECTOR, "div[id^='class-card-']")
 
@@ -63,7 +69,7 @@ for card in class_cards:
     day_group = card.find_element(By.XPATH, "./ancestor::div[contains(@id, 'day-group-')]")
     day_title = day_group.find_element(By.TAG_NAME, "h2").text
 
-    if "Wed" in day_title or "Thu" in day_title:
+    if "Tue" in day_title or "Thu" in day_title:
         time_text = card.find_element(By.CSS_SELECTOR, "p[id^='class-time-']").text
         if "6:00 PM" in time_text:
             class_name = card.find_element(By.CSS_SELECTOR, "h3[id^='class-name-']").text
@@ -77,13 +83,19 @@ for card in class_cards:
                 print(f"✓ Already on waitlist: {class_name} on {day_title}")
                 already_booked_count += 1
             elif button.text == "Join Waitlist":
-                button.click()
+                retry(
+                    lambda: book_class(button, "Waitlisted"),
+                    description="Waitlisting"
+                )
                 print(f"✓ Joined waitlist for: {class_name} on {day_title}")
                 waitlist_count += 1
                 processed_classes.append(f"[New Waitlist] {class_info}")
                 time.sleep(0.5)
             elif button.text == "Book Class":
-                button.click()
+                retry(
+                    lambda: book_class(button, "Booked"),
+                    description="Booking"
+                )
                 print(f"✓ Booked: {class_name} on {day_title}")
                 booked_count += 1
                 processed_classes.append(f"[New Booking] {class_info}")
@@ -110,14 +122,29 @@ wait.until(ec.presence_of_element_located((By.ID, "my-bookings-page")))
 
 verified_count = 0
 
-all_cards = driver.find_elements(By.CSS_SELECTOR, "div[id*='card-']")
+def get_my_bookings():
+    my_bookings_link = wait.until(ec.element_to_be_clickable((By.ID, "my-bookings-link")))
+    my_bookings_link.click()
+    # Wait for page to load - will time out if navigation failed
+    wait.until(ec.presence_of_element_located((By.ID, "my-bookings-page")))
+
+    cards = driver.find_elements(By.CSS_SELECTOR, "div[id*='card-']")
+
+    # Ensure we actually found cards - if empty, the page might not have loaded
+    if not cards:
+        raise TimeoutException("No booking cards found - page may not have loaded")
+    return cards
+
+
+# Put navigation to the Bookings page and get cards in the retry wrapper
+all_cards = retry(get_my_bookings, description="Get my bookings")
 
 for card in all_cards:
     try:
         when_paragraph = card.find_element(By.XPATH, ".//p[strong[text()='When:']]")
         when_text = when_paragraph.text
 
-        if ("Wed" in when_text or "Thu" in when_text) and "6:00 PM" in when_text:
+        if ("Tue" in when_text or "Thu" in when_text) and "6:00 PM" in when_text:
             class_name = card.find_element(By.TAG_NAME, "h3").text
             print(f"  ✓ Verified: {class_name}")
             verified_count += 1
